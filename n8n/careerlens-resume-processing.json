@@ -1,0 +1,666 @@
+{
+  "name": "CareerLens Resume Processing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "careerlens-resume-processing",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "d7ac3a42-efb5-49bd-8286-d3004b8dadde",
+      "name": "Resume Submitted",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        528
+      ],
+      "webhookId": "7215c35e-fdbc-4fb4-8735-cad5cad49012",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_HEADER_AUTH_CREDENTIAL_ID",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "id",
+              "type": "string",
+              "value": "={{ String($json.body.id) }}"
+            },
+            {
+              "id": "r2",
+              "name": "candidate_name",
+              "type": "string",
+              "value": "={{ $json.body.candidate_name }}"
+            },
+            {
+              "id": "r3",
+              "name": "candidate_email",
+              "type": "string",
+              "value": "={{ $json.body.candidate_email }}"
+            },
+            {
+              "id": "r4",
+              "name": "target_role",
+              "type": "string",
+              "value": "={{ $json.body.target_role }}"
+            },
+            {
+              "id": "r5",
+              "name": "resume_file_path",
+              "type": "string",
+              "value": "={{ $json.body.resume_file_path }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "38922242-5200-4b05-a83f-382eb4848214",
+      "name": "Read Request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://YOUR_PROJECT_REF.supabase.co/storage/v1/object/resumes/{{ encodeURI($json.resume_file_path) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "4a854ce8-6420-4303-9ec1-3982cab5518a",
+      "name": "Download Resume",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        528
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account 2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "resume_analysis",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Read Request').first().json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "status",
+              "fieldValue": "failed"
+            },
+            {
+              "fieldId": "error_message",
+              "fieldValue": "={{ typeof $json.error === 'string' ? $json.error : ([$json.error?.message, $json.error?.description, $json.error?.cause?.message].filter(Boolean).join(' | ') || 'Resume processing failed') }}"
+            }
+          ]
+        }
+      },
+      "id": "a733b1fc-b867-4b8e-89d0-d5357293dbd7",
+      "name": "Mark Row Failed",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2368,
+        480
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "cca42dcd-c746-4e86-bd5b-93e81d1ad4c4",
+      "name": "Extract Resume Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        464
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an ATS system and an experienced technical recruiter. Analyze the resume of {{ $('Read Request').first().json.candidate_name }} for the target role: {{ $('Read Request').first().json.target_role }}.\n\nResume text:\n{{ $json.text }}\n\nRules:\n- ats_score is an integer from 0 to 100: how well the resume would pass an ATS screen for the target role.\n- verdict is a short phrase (max 8 words); summary is 2-3 sentences.\n- skills: skills actually found in the resume. missing_keywords: important keywords for the role that are absent.\n- strengths: 3-5 points. weaknesses: 3-5 points. suggestions: 4-6 concrete improvements.\nPlain text only, no HTML or markdown. Do not invent experience that is not in the resume.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": []
+        },
+        "batching": {}
+      },
+      "id": "9d7c7ebd-0951-4582-866c-c04c32c8e4ad",
+      "name": "Analyze Resume",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        896,
+        336
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {}
+      },
+      "id": "bb98cc3a-6d7c-41d6-a463-4fb8c9b2957b",
+      "name": "Groq Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        912,
+        560
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "YOUR_GROQ_CREDENTIAL_ID",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"ats_score\": 72,\n  \"verdict\": \"Good fit with some gaps\",\n  \"summary\": \"Two to three sentence summary of fit for the target role.\",\n  \"skills\": [\"Python\", \"SQL\"],\n  \"strengths\": [\"Clear project impact\"],\n  \"weaknesses\": [\"No measurable results\"],\n  \"missing_keywords\": [\"Docker\"],\n  \"suggestions\": [\"Add measurable results to each project\"]\n}"
+      },
+      "id": "bdc5a58c-3298-4772-9fe6-5ed6fe500ec0",
+      "name": "Analysis Structure",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1040,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "html",
+              "type": "string",
+              "value": "=<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>\n*{box-sizing:border-box;margin:0;padding:0}\nbody{font-family:'Segoe UI',Helvetica,Arial,sans-serif;color:#1f2937;font-size:13px;line-height:1.5}\n.header{background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;padding:28px 36px;display:flex;justify-content:space-between;align-items:center}\n.header h1{font-size:22px}\n.meta{font-size:13px;margin-top:6px;opacity:.9}\n.score{width:120px;height:120px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;border:8px solid {{ $json.output.ats_score >= 75 ? '#16a34a' : ($json.output.ats_score >= 50 ? '#d97706' : '#dc2626') }}}\n.score .num{font-size:34px;font-weight:800;color:#111827;line-height:1}\n.score .out{font-size:11px;color:#6b7280}\n.content{padding:24px 36px}\n.summary{background:#f5f3ff;border-left:4px solid #7c3aed;padding:12px 16px;border-radius:6px;margin-bottom:18px}\nh2{font-size:15px;color:#4f46e5;margin:18px 0 8px;padding-bottom:4px;border-bottom:2px solid #ede9fe}\n.chips span{display:inline-block;background:#eef2ff;color:#3730a3;padding:3px 10px;border-radius:999px;margin:3px 4px 3px 0;font-size:11.5px}\n.chips.miss span{background:#fef2f2;color:#b91c1c}\n.grid{display:flex;gap:18px}.col{flex:1}\nul{padding-left:18px}li{margin:4px 0}\n.footer{text-align:center;color:#9ca3af;font-size:10.5px;padding:14px;margin-top:18px;border-top:1px solid #e5e7eb}\n</style></head><body>\n<div class=\"header\"><div><h1>CareerLens Resume Report</h1><div class=\"meta\"><b>{{ $('Read Request').first().json.candidate_name }}</b> | Target role: {{ $('Read Request').first().json.target_role }}</div><div class=\"meta\">{{ $now.toFormat('dd LLL yyyy') }}</div></div>\n<div class=\"score\"><div class=\"num\">{{ $json.output.ats_score }}</div><div class=\"out\">ATS score / 100</div></div></div>\n<div class=\"content\">\n<p><b>{{ $json.output.verdict }}</b></p>\n<div class=\"summary\">{{ $json.output.summary }}</div>\n<h2>Skills Found</h2><div class=\"chips\">{{ ($json.output.skills || []).map(s => '<span>' + s + '</span>').join('') }}</div>\n<h2>Missing Keywords</h2><div class=\"chips miss\">{{ ($json.output.missing_keywords || []).map(s => '<span>' + s + '</span>').join('') }}</div>\n<div class=\"grid\"><div class=\"col\"><h2>Strengths</h2><ul>{{ ($json.output.strengths || []).map(s => '<li>' + s + '</li>').join('') }}</ul></div>\n<div class=\"col\"><h2>Weaknesses</h2><ul>{{ ($json.output.weaknesses || []).map(s => '<li>' + s + '</li>').join('') }}</ul></div></div>\n<h2>Suggestions to Improve</h2><ul>{{ ($json.output.suggestions || []).map(s => '<li>' + s + '</li>').join('') }}</ul>\n<div class=\"footer\">Generated by CareerLens AI</div>\n</div></body></html>"
+            },
+            {
+              "id": "b2",
+              "name": "ats_score",
+              "type": "number",
+              "value": "={{ $json.output.ats_score }}"
+            },
+            {
+              "id": "b3",
+              "name": "verdict",
+              "type": "string",
+              "value": "={{ $json.output.verdict }}"
+            },
+            {
+              "id": "b4",
+              "name": "summary",
+              "type": "string",
+              "value": "={{ $json.output.summary }}"
+            },
+            {
+              "id": "b5",
+              "name": "analysis_json",
+              "type": "string",
+              "value": "={{ JSON.stringify($json.output) }}"
+            },
+            {
+              "id": "b6",
+              "name": "report_path",
+              "type": "string",
+              "value": "={{ 'reports/' + $('Read Request').first().json.id + '.pdf' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6909da57-6194-41aa-81da-fe7af24b2763",
+      "name": "Build Report HTML",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1248,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "apiKey",
+        "operation": "URL/HTML to PDF",
+        "convertType": "htmlToPDF",
+        "html": "={{ $json.html }}",
+        "advancedOptions": {
+          "name": "={{ 'CareerLens_' + $('Read Request').first().json.id + '.pdf' }}",
+          "margins": "0px",
+          "mediaType": "print",
+          "paperSize": "a4",
+          "printBackground": true
+        }
+      },
+      "id": "befec55e-5edd-4d79-a366-744827ac249b",
+      "name": "Convert Report to PDF",
+      "type": "n8n-nodes-pdfco.PDFco Api",
+      "typeVersion": 1.1,
+      "position": [
+        1472,
+        272
+      ],
+      "credentials": {
+        "pdfcoApi": {
+          "id": null,
+          "name": "Gateway credits",
+          "__aiGatewayManaged": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "report"
+            }
+          }
+        }
+      },
+      "id": "ca46c5c4-7266-4a7b-b321-1713c82dc7f6",
+      "name": "Download Report PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1696,
+        192
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://YOUR_PROJECT_REF.supabase.co/storage/v1/object/careerlens-reports/{{ $('Build Report HTML').first().json.report_path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-upsert",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "report",
+        "options": {}
+      },
+      "id": "10f3d227-a503-40d6-aa92-fd9b76e79788",
+      "name": "Upload Report to Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1920,
+        128
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account 2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://YOUR_PROJECT_REF.supabase.co/storage/v1/object/sign/careerlens-reports/{{ $('Build Report HTML').first().json.report_path }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"expiresIn\": 604800}",
+        "options": {}
+      },
+      "id": "013a974c-4872-46d9-b276-d82759671904",
+      "name": "Create Signed Download URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2144,
+        48
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account 2"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "resume_analysis",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Read Request').first().json.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "analysis_text",
+              "fieldValue": "={{ $('Build Report HTML').first().json.analysis_json }}"
+            },
+            {
+              "fieldId": "report_url",
+              "fieldValue": "={{ $('Build Report HTML').first().json.report_path }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "completed"
+            }
+          ]
+        }
+      },
+      "id": "cd845bc8-3d47-40df-8f51-4d616c0002ac",
+      "name": "Update Analysis Row",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        2368,
+        0
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+          "name": "Supabase account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Read Request').first().json.candidate_email }}",
+        "subject": "=Your CareerLens resume report: {{ $('Build Report HTML').first().json.ats_score }}/100 for {{ $('Read Request').first().json.target_role }}",
+        "message": "=<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:560px;color:#1f2937\">\n<h2 style=\"color:#4f46e5\">Your CareerLens Resume Report</h2>\n<p>Hi {{ $('Read Request').first().json.candidate_name }},</p>\n<p>Your resume was analyzed for <strong>{{ $('Read Request').first().json.target_role }}</strong>.</p>\n<div style=\"display:inline-block;padding:14px 22px;border-radius:12px;background:#4f46e5;color:#fff;font-size:28px;font-weight:800\">{{ $('Build Report HTML').first().json.ats_score }}<span style=\"font-size:14px;font-weight:400\"> / 100 ATS score</span></div>\n<p><strong>{{ $('Build Report HTML').first().json.verdict }}</strong></p>\n<p>{{ $('Build Report HTML').first().json.summary }}</p>\n<p><a href=\"https://YOUR_PROJECT_REF.supabase.co/storage/v1{{ $('Create Signed Download URL').first().json.signedURL }}\" style=\"background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none\">Download your full PDF report</a></p>\n<p style=\"color:#6b7280;font-size:12px\">The download link is valid for 7 days.</p>\n</div>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c0df8eb2-f0f0-420b-9423-2e00832ef0f6",
+      "name": "Email Report to Candidate",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2592,
+        0
+      ],
+      "webhookId": "934477a3-2289-469c-a4a1-0863453893f7",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Resume Submitted": {
+      "main": [
+        [
+          {
+            "node": "Read Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Request": {
+      "main": [
+        [
+          {
+            "node": "Download Resume",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Resume": {
+      "main": [
+        [
+          {
+            "node": "Extract Resume Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Resume Text": {
+      "main": [
+        [
+          {
+            "node": "Analyze Resume",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Resume": {
+      "main": [
+        [
+          {
+            "node": "Build Report HTML",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Analyze Resume",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis Structure": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Analyze Resume",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report HTML": {
+      "main": [
+        [
+          {
+            "node": "Convert Report to PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Report to PDF": {
+      "main": [
+        [
+          {
+            "node": "Download Report PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Report PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload Report to Storage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Report to Storage": {
+      "main": [
+        [
+          {
+            "node": "Create Signed Download URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Signed Download URL": {
+      "main": [
+        [
+          {
+            "node": "Update Analysis Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Row Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Analysis Row": {
+      "main": [
+        [
+          {
+            "node": "Email Report to Candidate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Kolkata",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "timeSavedPerExecution": 5
+  },
+  "versionId": "dc446b38-8ae1-4c8d-a5d7-9d2797676c94",
+  "meta": {
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "nVHTqd0PDNqkaZCA",
+  "tags": []
+}
